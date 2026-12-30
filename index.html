@@ -91,6 +91,73 @@ main{display:flex;flex-direction:column;gap:14px;padding:18px 14px 16px 10px;min
 .field input::placeholder{color:var(--faint);font-weight:450;font-size:13.5px;letter-spacing:0}
 .acts{display:flex;gap:10px;flex-wrap:wrap}
 
+/* ============ Active input token starts (v2) ============ */
+
+.field {
+    position: relative;
+}
+
+.input-tokens {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.input-tokens[hidden] {
+    display: none;
+}
+
+.input-tokens::-webkit-scrollbar {
+    display: none;
+}
+
+.input-token {
+    position: relative;
+    z-index: 1;
+    flex-shrink: 0;
+    padding: 6px 8px;
+    min-width: 30px;
+    text-align: center;
+    font-size: 16px;
+    font-weight: 600;
+    border-radius: 6px;
+    transition: color 0.2s ease;
+}
+
+.input-token.active {
+    color: #151515;
+}
+
+.input-token.done {
+    color: #5edda1;
+}
+
+.input-highlight {
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: 100%;
+    border-radius: 6px;
+    background: var(--volt);
+    box-shadow: 0 0 12px #ff680040;
+    transition:
+        transform 0.25s cubic-bezier(.16, 1, .3, 1),
+        width 0.25s ease,
+        opacity 0.2s ease;
+    pointer-events: none;
+    opacity: 0;
+}
+
+.field.show-tokens input {
+    display: none;
+}
+
+/* ============ Active input token section ends ============ */
+
 .key{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:48px;padding:0 18px;border-radius:15px;background:var(--base);box-shadow:var(--raise-sm);border:1px solid var(--edge-hi);font-weight:650;font-size:13.5px;white-space:nowrap;transition:box-shadow .16s,transform .16s var(--out),color .2s,background-color .2s}
 .key svg.i{font-size:18px;transition:transform .3s var(--spring)}
 .key:hover{transform:translateY(-1px);color:#fff}
@@ -272,7 +339,22 @@ input[type=range]::-moz-range-thumb{width:10px;height:10px;border-radius:50%;bac
       <div class="utils" id="utils"><span id="treeutils"></span><button class="key icon" id="logbtn" type="button" aria-pressed="true" aria-label="Show or hide the step log" data-tip="Step log"></button></div>
     </div>
     <div class="cmd">
-      <label class="field" id="field"><input id="inp" autocomplete="off" spellcheck="false" aria-label="Values"></label>
+      <label class="field" id="field">
+
+            <input
+                id="inp"
+                autocomplete="off"
+                spellcheck="false"
+                aria-label="Values"
+            >
+
+            <div
+                class="input-tokens"
+                id="inputTokens"
+                hidden
+            ></div>
+
+      </label>
       <div class="acts" id="prim"></div>
     </div>
     <div class="tools" id="sec"></div>
@@ -322,11 +404,28 @@ let _id = 0; const uid = () => ++_id;
 class Tree {
   constructor() { this.frames = []; this.keep = {}; this.silent = false; this.init(); }
   init() {}
-  begin() { this.frames = []; this.keep = {}; }
+  begin() {
+    this.frames = [];
+    this.keep = {};
+    this.inputIndex = -1;
+    this.inputValues = [];
+  }
   rec(msg, hl = {}, out = null) {
     if (this.silent) return;
     const m = Object.assign({}, this.keep, hl);
-    this.frames.push({ scene: this.scene(m), msg, out: out ? { title: out.title, items: [...out.items] } : null });
+    this.frames.push({
+        scene: this.scene(m),
+        msg,
+        out: out
+            ? {
+                title: out.title,
+                items: [...out.items]
+            }
+            : null,
+
+        inputIndex: this.inputIndex ?? -1,
+        inputValues: [...(this.inputValues || [])]
+    });
   }
   run(fn) { this.begin(); fn(); return this.frames; }
   clear() { this.init(); this.begin(); this.rec('Cleared. Start fresh.'); return this.frames; }
@@ -972,6 +1071,96 @@ function placeThumbs() {
   document.querySelectorAll('.seg').forEach(s => { const b = s.querySelector('button.on'), t = s.querySelector('.thumb'); if (b && b.offsetWidth) { t.style.width = b.offsetWidth + 'px'; t.style.transform = `translateX(${b.offsetLeft - 4}px)`; t.style.left = '4px'; } });
 }
 
+function renderInputHighlight(fr, instant = false) {
+
+    const field = $('#field');
+    const container = $('#inputTokens');
+    const input = $('#inp');
+
+    const values = fr.inputValues || [];
+    const activeIndex = fr.inputIndex ?? -1;
+
+    // Keep the normal input when there is
+    // no active input sequence.
+    if (
+        !values.length ||
+        activeIndex < 0 ||
+        document.activeElement === input
+    ) {
+        field.classList.remove('show-tokens');
+        container.hidden = true;
+        return;
+    }
+
+    const sequenceKey = JSON.stringify(values);
+
+    // Create tokens only when the sequence changes.
+    if (container.dataset.sequence !== sequenceKey) {
+
+        container.textContent = '';
+        container.dataset.sequence = sequenceKey;
+
+        const highlight = document.createElement('div');
+        highlight.className = 'input-highlight';
+
+        container.appendChild(highlight);
+
+        values.forEach((value, index) => {
+
+            const token = document.createElement('span');
+
+            token.className = 'input-token';
+            token.textContent = value;
+            token.dataset.index = index;
+
+            container.appendChild(token);
+
+        });
+    }
+
+    field.classList.add('show-tokens');
+    container.hidden = false;
+
+    const tokens = container.querySelectorAll('.input-token');
+
+    tokens.forEach((token, index) => {
+
+        token.classList.toggle(
+            'active',
+            index === activeIndex
+        );
+
+        token.classList.toggle(
+            'done',
+            index < activeIndex
+        );
+
+    });
+
+    const activeToken = tokens[activeIndex];
+    const highlight = container.querySelector('.input-highlight');
+
+    if (!activeToken || !highlight) return;
+
+    highlight.style.transition =
+        instant || calm.matches ? 'none' : '';
+
+    highlight.style.width =
+        activeToken.offsetWidth + 'px';
+
+    highlight.style.transform =
+        `translateX(${activeToken.offsetLeft}px)`;
+
+    highlight.style.opacity = '1';
+
+    activeToken.scrollIntoView({
+        behavior: instant || calm.matches ? 'instant' : 'smooth',
+        block: 'nearest',
+        inline: 'nearest'
+    });
+
+}
+
 /* ============ player ============ */
 let S = null;
 const setRange = r => r.style.setProperty('--p', (r.max - r.min ? (r.value - r.min) / (r.max - r.min) * 100 : 100) + '%');
@@ -985,6 +1174,7 @@ const P = {
     const msg = $('#msg'); if (msg.textContent !== fr.msg) { msg.textContent = fr.msg; if (!instant && !calm.matches) msg.animate([{ opacity: 0, transform: 'translateY(7px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.16,1,.3,1)' }); }
     $('#stepno').textContent = `${i + 1} of ${f.length}`; $('#scrub').value = i; setRange($('#scrub'));
     renderStrips(fr, instant);
+    renderInputHighlight(fr, instant);
     const lis = $('#log').children; for (let j = 0; j < lis.length; j++) { lis[j].classList.toggle('on', j === i); lis[j].classList.toggle('past', j < i); }
     const on = lis[i], box = $('#paneSteps');
     if (on && !box.hidden) box.scrollTo({ top: on.offsetTop - box.clientHeight / 2 + on.clientHeight / 2, behavior: instant || calm.matches ? 'auto' : 'smooth' });
@@ -1037,11 +1227,60 @@ const words = raw => { const w = raw.toLowerCase().split(/[\s,;]+/).map(s => s.r
 const rnd = (n, lo, hi) => { const s = new Set(); while (s.size < n) s.add(lo + Math.floor(Math.random() * (hi - lo + 1))); return [...s].join(' '); };
 const WORDS = ['tree', 'trie', 'tea', 'ten', 'team', 'tip', 'tin', 'inn', 'in', 'code', 'cat', 'car', 'card', 'care', 'dog', 'dot', 'done', 'data'];
 const rndWords = n => [...WORDS].sort(() => Math.random() - .5).slice(0, n).join(' ');
+function runInputSequence(T, values, operation) {
 
+    return T.run(() => {
+
+        T.inputValues = [...values];
+
+        values.forEach((value, index) => {
+
+            T.inputIndex = index;
+
+            operation(value);
+
+        });
+
+        T.inputIndex = -1;
+        T.inputValues = [];
+
+    });
+
+}
 const binActions = (T0) => [
-  { l: 'Insert', k: 'pri', f: (T, r) => T.run(() => nums(r).forEach(v => T.insert(v))) },
-  { l: 'Delete', k: 'dng', f: (T, r) => T.run(() => nums(r).forEach(v => T.remove(v))) },
-  { l: 'Search', f: (T, r) => T.run(() => T.search(nums(r, 1, 1)[0])) },
+
+    {
+        l: 'Insert',
+        k: 'pri',
+        f: (T, r) =>
+            runInputSequence(
+                T,
+                nums(r),
+                v => T.insert(v)
+            )
+    },
+
+    {
+        l: 'Delete',
+        k: 'dng',
+        f: (T, r) =>
+            runInputSequence(
+                T,
+                nums(r),
+                v => T.remove(v)
+            )
+    },
+
+    {
+        l: 'Search',
+        f: (T, r) =>
+            runInputSequence(
+                T,
+                nums(r, 1, 1),
+                v => T.search(v)
+            )
+    },
+
 ];
 const binSec = [
   { l: 'In-order', f: T => T.traverse('in') }, { l: 'Pre-order', f: T => T.traverse('pre') },
@@ -1073,7 +1312,7 @@ const DEFS = [
     ph: 'Numbers, e.g. 42 17 8 25 3', sample: '42 17 8 25 3 56 11', rand: () => rnd(8, 1, 99),
     opts: [{ label: 'Type', choices: [['min', 'Min-heap'], ['max', 'Max-heap']], get: T => T.min ? 'min' : 'max', set: (T, v) => T.run(() => T.setMode(v === 'min')) }],
     actions: [
-      { l: 'Insert', k: 'pri', f: (T, r) => T.run(() => nums(r).forEach(v => T.insert(v))) },
+      { l: 'Insert', k: 'pri', f: (T, r) => runInputSequence(T, nums(r), v => T.insert(v)) },
       { l: T => T.min ? 'Extract min' : 'Extract max', k: 'dng', f: T => T.run(() => T.extract()) },
       { l: 'Build heap', f: (T, r) => T.run(() => T.build(nums(r))) },
     ],
@@ -1084,8 +1323,12 @@ const DEFS = [
     ph: 'Numbers, e.g. 10 20 5 6 12 30', sample: '10 20 5 6 12 30 7 17 3 25 40', rand: () => rnd(10, 1, 99),
     opts: [{ label: 'Order', choices: [['3', 'm = 3'], ['4', 'm = 4'], ['5', 'm = 5']], get: T => String(T.m), set: (T, v) => T.setOrder(+v) }],
     actions: [
-      { l: 'Insert', k: 'pri', f: (T, r) => T.run(() => nums(r).forEach(v => T.insert(v))) },
-      { l: 'Search', f: (T, r) => T.run(() => T.search(nums(r, 1, 1)[0])) },
+      { l: 'Insert', k: 'pri', f: (T, r) => runInputSequence(T, nums(r), v => T.insert(v)) },
+      { l: 'Search', f: (T, r) => runInputSequence(
+        T,
+        nums(r, 1, 1),
+        v => T.search(v)
+      ) },
     ],
     cx: [['Search', 'O(log n)'], ['Insert', 'O(log n)'], ['Height', 'O(log_m n)'], ['Space', 'O(n)']],
     notes: ['A node of order m has at most m children and m−1 keys.', 'All leaves sit at the same depth.', 'Databases and file systems use B-Trees (or B+ Trees) because one node = one disk page.'] },
@@ -1093,10 +1336,18 @@ const DEFS = [
     blurb: 'Each edge is a character; each path from the root spells a prefix. A green ring marks nodes where a stored word ends. Perfect for autocomplete and spell-check.',
     ph: 'Words, e.g. tea ten inn tin', sample: 'tea ten inn in tin', rand: () => rndWords(6),
     actions: [
-      { l: 'Insert', k: 'pri', f: (T, r) => T.run(() => words(r).forEach(w => T.insert(w))) },
-      { l: 'Search word', f: (T, r) => T.run(() => T.search(words(r)[0])) },
-      { l: 'Prefix', f: (T, r) => T.run(() => T.prefix(words(r)[0])) },
-      { l: 'Delete', k: 'dng', f: (T, r) => T.run(() => words(r).forEach(w => T.remove(w))) },
+      { l: 'Insert', k: 'pri', f: (T, r) => runInputSequence(T, words(r), w => T.insert(w)) },
+      { l: 'Search word', f: (T, r) => runInputSequence(
+        T,
+        words(r).slice(0, 1),
+        w => T.search(w)
+      ) },
+      { l: 'Prefix', f: (T, r) => runInputSequence(
+        T,
+        words(r).slice(0, 1),
+        w => T.prefix(w)
+      ) },
+      { l: 'Delete', k: 'dng', f: (T, r) => runInputSequence(T, words(r), w => T.remove(w)) },
     ],
     cx: [['Insert', 'O(L)'], ['Search', 'O(L)'], ['Prefix query', 'O(L + k)'], ['Space', 'O(Σ·L·n) worst']],
     notes: ['L = word length, independent of how many words are stored.', 'Try “Prefix” with “te” or “t” to list matching words.', 'Delete prunes nodes that no other word needs.'] },
@@ -1190,6 +1441,27 @@ $('#scrub').oninput = e => { P.pause(); P.go(+e.target.value, true); };
 const speed = $('#speed');
 speed.oninput = () => { setRange(speed); $('#spdv').textContent = Math.round(975 / P.delay() * 10) / 10 + '×'; if (P.playing) P.tick(); };
 setRange(speed);
+$('#inputTokens').addEventListener('click', e => {
+
+    e.preventDefault();
+
+    P.pause();
+
+    $('#field').classList.remove('show-tokens');
+    $('#inputTokens').hidden = true;
+
+    $('#inp').focus();
+
+});
+
+$('#inp').addEventListener('input', () => {
+
+    $('#field').classList.remove('show-tokens');
+    $('#inputTokens').hidden = true;
+
+    $('#inputTokens').dataset.sequence = '';
+
+});
 $('#inp').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); exec(S.def.actions[0].f, e.target.value); } });
 document.addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
